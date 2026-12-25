@@ -37,7 +37,7 @@ DRY_RUN=0
 NCCL_REPO=https://github.com/NVIDIA/nccl.git
 IMAGE_TAG=nccl-build:cuda13.0.2-u24
 GENCODE='-gencode=arch=compute_121,code=sm_121'
-PATCH_FILE="$HERE/nccl-v2.30.7-1-spark-switchless.patch"
+NCCL_PATCH_FILE="$HERE/nccl-v2.30.7-1-spark-switchless.patch"
 DOCKERFILE="$HERE/Dockerfile"
 SUMS_FILE="$HERE/SHA256SUMS"
 EXPECTED_ENV="$HERE/expected.env"
@@ -80,7 +80,7 @@ fi
 case "$DEST" in *..*) usage_die "--dest must not contain '..' (got: $DEST)" ;; esac
 DEST=${DEST%/}
 
-[ -f "$PATCH_FILE" ]   || die "vendored patch missing: $PATCH_FILE"
+[ -f "$NCCL_PATCH_FILE" ] || die "vendored patch missing: $NCCL_PATCH_FILE"
 [ -f "$DOCKERFILE" ]   || die "vendored Dockerfile missing: $DOCKERFILE"
 [ -f "$SUMS_FILE" ]    || die "SHA256SUMS missing: $SUMS_FILE"
 [ -f "$EXPECTED_ENV" ] || die "expected.env missing: $EXPECTED_ENV"
@@ -96,7 +96,7 @@ EXPECT_SHA=$(awk '$2 == "libnccl.so.2" {print $1}' "$SUMS_FILE")
 [[ "$EXPECT_SHA" =~ ^[0-9a-f]{64}$ ]] \
   || die "SHA256SUMS must carry a 'libnccl.so.2' line with 64 lowercase hex chars (got: '${EXPECT_SHA:-<none>}')"
 
-PATCH_NAME=${PATCH_FILE##*/}
+PATCH_NAME=${NCCL_PATCH_FILE##*/}
 SSH_OPTS=("${TP4_SSH_OPTS[@]}")
 
 # ------------------------------------------------------------------ remote helpers
@@ -179,9 +179,9 @@ run_remote "asserting the checkout is at $NCCL_COMMIT" \
   "test \"\$(git -C $DEST_ABS/nccl rev-parse HEAD)\" = $NCCL_COMMIT"
 
 log "copying the vendored Dockerfile and patch into $DEST_ABS"
-printf '  local: scp %s %s %s:%s/\n' "$DOCKERFILE" "$PATCH_FILE" "$HOST" "$DEST_ABS"
+printf '  local: scp %s %s %s:%s/\n' "$DOCKERFILE" "$NCCL_PATCH_FILE" "$HOST" "$DEST_ABS"
 if [ "$DRY_RUN" != "1" ]; then
-  scp "${SSH_OPTS[@]}" -q "$DOCKERFILE" "$PATCH_FILE" "$HOST:$DEST_ABS/" \
+  scp "${SSH_OPTS[@]}" -q "$DOCKERFILE" "$NCCL_PATCH_FILE" "$HOST:$DEST_ABS/" \
     || die "scp of the vendored sources failed"
 fi
 

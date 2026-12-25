@@ -5,7 +5,42 @@ Versions and releases are created only at the owner's explicit request.
 
 ## Unreleased
 
+### Fixed
+
+- `scripts/node/nccl/build.sh` no longer misreads the launcher's runtime `PATCH_FILE`
+  (cluster.env) as its own vendored NCCL patch: the build variable is renamed to
+  `NCCL_PATCH_FILE`, so a filled site configuration cannot make the build fail with
+  "vendored patch missing: $HOME/patches/...".
+- `scripts/tests/test-agent-preflight.sh` probes the saved report's mode with GNU
+  `stat -c` first and falls back to BSD `stat -f '%Lp'` (previously BSD-first, whose
+  `stat -f` does not fail on GNU coreutils — it prints filesystem status — so the
+  intended fallback never ran and the mode assertion failed on Linux, aborting
+  `scripts/check.sh` before any test stage).
+- `scripts/f0-reference.py` no longer hard-codes `/private/tmp` (a macOS path) for its
+  render, verify and restore working directories: it uses `/private/tmp` when that
+  directory exists and the system default temporary directory otherwise, so the
+  capture/verify/plan-restore tooling and `scripts/check.sh` work on Linux.
+
 ### Added
+
+- `scripts/sircl-site-files.sh` accepts the optional `SIRCL_PEER_SLOTS_BY_RANK`
+  (cluster.env): two indices per rank naming which `FABRIC_TARGETS` peer is reached
+  through the first addressed fabric port (f0) and which through the second (f1).
+  Sites whose fabric addresses do not follow the recommended addressing plan — where
+  the peer's last octet is its node number and the default derivation applies — could
+  previously not generate SIRCL site files at all (both peers mapped to one port) or
+  would derive wrong slots silently. The variable is documented in the script's header
+  and its error messages; `cluster.env.example` is unchanged because its bytes are
+  pinned by the frozen operational identities.
+- `scripts/render-netplan.sh` accepts the optional `FABRIC_ADDR_BY_RANK` (cluster.env):
+  each rank's own address on its first (f0) and second (f1) addressed fabric port, for
+  sites whose fabric addresses do not follow the recommended plan's "last octet = node
+  number" convention. When set, the renderer uses those addresses directly, derives
+  each link's /24 from them, cross-validates FABRIC_TARGETS against the neighbouring
+  ranks' own addresses exactly, and renders the same netplan/fabric-env files; the
+  octet derivation remains the default for sites on the recommended plan. The variable
+  is documented in the script's header; the identity-pinned `cluster.env.example` is
+  unchanged.
 
 - An [E38 MLA preparation report](docs/benchmarks/experiments/2026-10-01-e38-mla-prep.md)
   and portable extract record 48 native diagnostic requests and four-rank profiles

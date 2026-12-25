@@ -16,6 +16,12 @@ set -euo pipefail
 #                    second PCIe view of the same transceivers).
 #   FABRIC_IFACES_BY_RANK  optional four-element override array.
 #   NETPLAN_RENDERER / NETPLAN_RENDERER_BY_RANK  homogeneous renderer / per-rank overrides.
+#   FABRIC_ADDR_BY_RANK    optional: the rank's OWN address on its first (f0) and second
+#                           (f1) addressed port, "<f0-address> <f1-address>" per rank, for
+#                           sites whose last octets are NOT the node number (rank + 1).
+#                           When set, the octet derivation below is replaced by these
+#                           addresses and the peers are cross-validated against
+#                           FABRIC_TARGETS exactly.
 #
 # DERIVATION RULE (reproduces the four private files of this cluster byte for byte,
 # comments aside; the plan itself is documented in docs/fabric.md and scripts/render-netplan.md)
@@ -120,8 +126,34 @@ valid_ipv4() {
   done
 }
 
+# --- OPTIONAL FABRIC_ADDR_BY_RANK: explicit own addresses, for sites whose last octet
+# is not the node number. Validated here; consumed by the split below, addr_f0/addr_f1 and
+# implied_targets. Empty or absent: the octet derivation applies unchanged. ---
+FABRIC_ADDR_OVERRIDE=0
+declare -p FABRIC_ADDR_BY_RANK >/dev/null 2>&1 && [ "${#FABRIC_ADDR_BY_RANK[@]}" -gt 0 ] && FABRIC_ADDR_OVERRIDE=1
+RANK_ADDR_F0=()
+RANK_ADDR_F1=()
+if [ "$FABRIC_ADDR_OVERRIDE" = 1 ]; then
+  [ "${#FABRIC_ADDR_BY_RANK[@]}" -eq "$NNODES" ] \
+    || die "FABRIC_ADDR_BY_RANK has ${#FABRIC_ADDR_BY_RANK[@]} entries, expected $NNODES"
+  n=0
+  while [ "$n" -lt "$NNODES" ]; do
+    read -r _a0 _a1 _extra <<<"${FABRIC_ADDR_BY_RANK[$n]}"
+    { [ -n "$_a0" ] && [ -n "$_a1" ] && [ -z "${_extra:-}" ]; } \
+      || die "FABRIC_ADDR_BY_RANK[$n] must hold exactly two addresses (got: '${FABRIC_ADDR_BY_RANK[$n]}')"
+    valid_ipv4 "$_a0" || die "FABRIC_ADDR_BY_RANK[$n]: '$_a0' is not an unambiguous IPv4 dotted-quad address"
+    valid_ipv4 "$_a1" || die "FABRIC_ADDR_BY_RANK[$n]: '$_a1' is not an unambiguous IPv4 dotted-quad address"
+    [ "${_a0%.*}" != "${_a1%.*}" ] \
+      || die "FABRIC_ADDR_BY_RANK[$n]: both addresses sit in ${_a0%.*}.0/24 — f0 and f1 must be on the rank's two different ring links"
+    RANK_ADDR_F0[$n]=$_a0
+    RANK_ADDR_F1[$n]=$_a1
+    n=$((n + 1))
+  done
+fi
+
 # --- split each FABRIC_TARGETS entry into "subnet towards the next rank" / "towards the
-# previous rank", by the peer's node number (last octet = rank + 1) ---
+# previous rank": by FABRIC_ADDR_BY_RANK when set, otherwise by the peer's node number
+# (last octet = rank + 1) ---
 SUB_NEXT=()
 SUB_PREV=()
 n=0
@@ -131,24 +163,50 @@ while [ "$n" -lt "$NNODES" ]; do
     || die "FABRIC_TARGETS[$n] must list exactly 2 peer addresses (got: ${FABRIC_TARGETS[$n]})"
   next=$(( (n + 1) % NNODES ))
   prev=$(( (n + NNODES - 1) % NNODES ))
-  sub_next=""
-  sub_prev=""
-  for peer in "${PEERS[@]}"; do
-    valid_ipv4 "$peer" \
-      || die "FABRIC_TARGETS[$n]: '$peer' is not an unambiguous IPv4 dotted-quad address"
-    host=${peer##*.}
-    if [ "$host" = "$((next + 1))" ]; then
-      sub_next=${peer%.*}
-    elif [ "$host" = "$((prev + 1))" ]; then
-      sub_prev=${peer%.*}
+  if [ "$FABRIC_ADDR_OVERRIDE" = 1 ]; then
+    # Port mapping (DERIVATION RULE): odd links on f0, even links on f1, on BOTH ends.
+    # link_next = n+1: odd → next-peer and own next-subnet on f0. link_prev is then even
+    # (or L4 for rank 0) and rides f1 — and vice versa.
+    if [ $(( (n + 1) % 2 )) -eq 1 ]; then
+      SUB_NEXT[$n]=${RANK_ADDR_F0[$n]%.*}
+      SUB_PREV[$n]=${RANK_ADDR_F1[$n]%.*}
+      _peer_next=${RANK_ADDR_F0[$next]}
+      _peer_prev=${RANK_ADDR_F1[$prev]}
     else
-      die "FABRIC_TARGETS[$n]: peer '$peer' has node number $host, expected $((next + 1)) (rank $next) or $((prev + 1)) (rank $prev) — the last octet must be the peer's rank + 1"
+      SUB_NEXT[$n]=${RANK_ADDR_F1[$n]%.*}
+      SUB_PREV[$n]=${RANK_ADDR_F0[$n]%.*}
+      _peer_next=${RANK_ADDR_F1[$next]}
+      _peer_prev=${RANK_ADDR_F0[$prev]}
     fi
-  done
-  [ -n "$sub_next" ] && [ -n "$sub_prev" ] \
-    || die "FABRIC_TARGETS[$n] does not name both ring peers of rank $n (got: ${FABRIC_TARGETS[$n]})"
-  SUB_NEXT[$n]=$sub_next
-  SUB_PREV[$n]=$sub_prev
+    _found_next=0; _found_prev=0
+    for peer in "${PEERS[@]}"; do
+      valid_ipv4 "$peer" \
+        || die "FABRIC_TARGETS[$n]: '$peer' is not an unambiguous IPv4 dotted-quad address"
+      [ "$peer" = "$_peer_next" ] && _found_next=1
+      [ "$peer" = "$_peer_prev" ] && _found_prev=1
+    done
+    { [ "$_found_next" -eq 1 ] && [ "$_found_prev" -eq 1 ]; } \
+      || die "FABRIC_TARGETS[$n] does not match FABRIC_ADDR_BY_RANK: expected peers '$_peer_next' (rank $next) and '$_peer_prev' (rank $prev), got '${FABRIC_TARGETS[$n]}'"
+  else
+    sub_next=""
+    sub_prev=""
+    for peer in "${PEERS[@]}"; do
+      valid_ipv4 "$peer" \
+        || die "FABRIC_TARGETS[$n]: '$peer' is not an unambiguous IPv4 dotted-quad address"
+      host=${peer##*.}
+      if [ "$host" = "$((next + 1))" ]; then
+        sub_next=${peer%.*}
+      elif [ "$host" = "$((prev + 1))" ]; then
+        sub_prev=${peer%.*}
+      else
+        die "FABRIC_TARGETS[$n]: peer '$peer' has node number $host, expected $((next + 1)) (rank $next) or $((prev + 1)) (rank $prev) — the last octet must be the peer's rank + 1, or set FABRIC_ADDR_BY_RANK"
+      fi
+    done
+    [ -n "$sub_next" ] && [ -n "$sub_prev" ] \
+      || die "FABRIC_TARGETS[$n] does not name both ring peers of rank $n (got: ${FABRIC_TARGETS[$n]})"
+    SUB_NEXT[$n]=$sub_next
+    SUB_PREV[$n]=$sub_prev
+  fi
   n=$((n + 1))
 done
 
@@ -166,9 +224,11 @@ done
 link_next() { echo $(( $1 + 1 )); }
 link_prev() { if [ "$1" -eq 0 ]; then echo "$NNODES"; else echo "$1"; fi; }
 
-# addr_f0/addr_f1 <rank>: the address of that rank on its odd / even ring link.
+# addr_f0/addr_f1 <rank>: the address of that rank on its odd / even ring link —
+# explicit via FABRIC_ADDR_BY_RANK when set, derived (<link /24>.<rank+1>) otherwise.
 addr_f0() {
   local n=$1
+  if [ "$FABRIC_ADDR_OVERRIDE" = 1 ]; then echo "${RANK_ADDR_F0[$n]}"; return; fi
   if [ "$(( $(link_next "$n") % 2 ))" -eq 1 ]; then
     echo "${SUB_NEXT[$n]}.$((n + 1))"
   else
@@ -177,6 +237,7 @@ addr_f0() {
 }
 addr_f1() {
   local n=$1
+  if [ "$FABRIC_ADDR_OVERRIDE" = 1 ]; then echo "${RANK_ADDR_F1[$n]}"; return; fi
   if [ "$(( $(link_next "$n") % 2 ))" -eq 0 ]; then
     echo "${SUB_NEXT[$n]}.$((n + 1))"
   else
@@ -239,8 +300,20 @@ implied_targets() {
   prev=$(( (n + NNODES - 1) % NNODES ))
   lnext=$(link_next "$n")
   lprev=$(link_prev "$n")
-  pnext="${SUB_NEXT[$n]}.$((next + 1))"
-  pprev="${SUB_PREV[$n]}.$((prev + 1))"
+  if [ "$FABRIC_ADDR_OVERRIDE" = 1 ]; then
+    # peers are the neighbouring ranks' OWN addresses on the shared link (odd link → f0,
+    # even link → f1, on both ends), not <subnet>.<rank+1>.
+    if [ "$(( lnext % 2 ))" -eq 1 ]; then
+      pnext=${RANK_ADDR_F0[$next]}
+      pprev=${RANK_ADDR_F1[$prev]}
+    else
+      pnext=${RANK_ADDR_F1[$next]}
+      pprev=${RANK_ADDR_F0[$prev]}
+    fi
+  else
+    pnext="${SUB_NEXT[$n]}.$((next + 1))"
+    pprev="${SUB_PREV[$n]}.$((prev + 1))"
+  fi
   if [ "$lprev" -lt "$lnext" ]; then
     echo "$pprev $pnext"
   else
