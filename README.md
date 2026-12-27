@@ -318,6 +318,17 @@ to a logged warning instead of a fatal assert. Validated on the four-node ring w
 [lane README](scripts/node/experiments/e03/e36-grammarfix/README.md) and
 [issue #1](https://github.com/AmaRocket/GLM-5.3-Flash-FP8-4-DGX-Spark-Switchless/issues/1).
 
+**Watchdog restart on SSH-unreachable ranks (fixed 2026-12-27).** The
+rank-0 recovery watchdog treated ranks it could not query over SSH the same
+as positively dead containers, so a tailnet policy change that broke
+node-to-node SSH made it tear down the running (healthy) cluster. The
+watchdog — now tracked at
+[scripts/node/watchdog/](scripts/node/watchdog/README.md) — counts
+SSH-unreachable ranks separately and never restarts on unknown state;
+restarts require positively observed dead containers or a sustained
+`/health` failure (a dead TP4 worker rank hangs the collectives, so health
+still catches real deaths without SSH).
+
 ### Open
 
 - **Scheduler-side source of the same bug**: the grammar bitmask should be computed
