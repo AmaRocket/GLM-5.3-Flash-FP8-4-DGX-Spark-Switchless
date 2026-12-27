@@ -299,6 +299,45 @@ short execution checklist. The guides below own the complete procedures.
 | Check output quality against vendor FP8 | [Fidelity report](docs/fidelity/REPORT.md), [fidelity tooling](scripts/fidelity/README.md) |
 | Review changes and third-party terms | [Changelog](CHANGELOG.md), [credits](CREDITS.md), [license](LICENSE) |
 
+## Known issues
+
+### Fixed
+
+**Grammar-bitmask crash: structured outputs under DFlash (fixed 2026-12-27).** A
+JSON-schema request (`response_format`) decoding while the adaptive draft budget had
+trimmed the step's draft count could assert in `apply_grammar_bitmask`
+(`num_masks != len(mapping)`) and take down all four ranks at once. The scheduler
+computes the grammar bitmask for the full draft window, but the executed batch can be
+prefix-trimmed GPU-side, and the upstream assertion treats the mismatch as fatal.
+Fixed with three layers: the `e36-grammarfix` runner lane skips the GPU-side draft
+trim for batches carrying grammar requests; the worker realigns the bitmask to the
+executed layout (the executed window is a strict prefix of the scheduled window, so
+the correct masks are the first `len(mapping)` rows); and grammar acceptance degrades
+to a logged warning instead of a fatal assert. Validated on the four-node ring with
+10/10 schema-valid responses across 450 realigned steps, zero failures. Details in the
+[lane README](scripts/node/experiments/e03/e36-grammarfix/README.md) and
+[issue #1](https://github.com/AmaRocket/GLM-5.3-Flash-FP8-4-DGX-Spark-Switchless/issues/1).
+
+### Open
+
+- **Scheduler-side source of the same bug**: the grammar bitmask should be computed
+  from the *resolved* per-step draft budget (or recomputed after the draft trim is
+  final) instead of the full window. The deployed fix corrects this on the worker;
+  the scheduler-side fix belongs upstream. Tracked in
+  [issue #1](https://github.com/AmaRocket/GLM-5.3-Flash-FP8-4-DGX-Spark-Switchless/issues/1).
+- **Watchdog evidence capture can race a failed launch**: when the launcher fails
+  before the container exists, the pre-restart capture saves empty per-rank logs
+  (observed 2026-12-27), so the failure reason is only in the restart log.
+- **Launcher mount-source validation**: `EXTRA_DOCKER_ENV` mount sources are validated
+  per rank before launch, and a missing file on any rank fails the whole coordinated
+  launch; the error reports the source resolved under `experiments/e03/` even for
+  `overrides/` paths (observed 2026-12-27). Sync configuration to every rank before
+  restarting.
+- **Intermittent brief engine stalls with self-recovery**: observed twice in a long
+  agent session; `adaptive_k` metrics were healthy afterwards and the captures show no
+  gap. Watch `adaptive_k` in the engine logs (positive ms/token, mean error under 30%)
+  and capture the next occurrence with timestamps.
+
 ## Use the endpoint
 
 Once the cluster has passed readiness and its post-boot gates, the OpenAI-compatible

@@ -7,6 +7,19 @@ Versions and releases are created only at the owner's explicit request.
 
 ### Fixed
 
+- Structured-output requests under DFlash no longer kill the engine when the adaptive
+  draft budget trims the step: a JSON-schema decode could assert in
+  `apply_grammar_bitmask` (`num_masks != len(mapping)`) on all four ranks, because the
+  scheduler computes the grammar bitmask for the full draft window while the executed
+  batch is prefix-trimmed GPU-side. The new
+  [`e36-grammarfix` runner lane](scripts/node/experiments/e03/e36-grammarfix/README.md)
+  skips the GPU-side draft trim for batches carrying grammar requests, the worker
+  realigns the bitmask to the executed layout (the executed window is a strict prefix
+  of the scheduled window, so the correct masks are the first `len(mapping)` rows), and
+  grammar acceptance degrades to a logged warning instead of a fatal assert. Validated
+  on the four-node ring: 10/10 schema-valid responses across 450 realigned steps, zero
+  failures (tracked in
+  [issue #1](https://github.com/AmaRocket/GLM-5.3-Flash-FP8-4-DGX-Spark-Switchless/issues/1)).
 - `scripts/node/nccl/build.sh` no longer misreads the launcher's runtime `PATCH_FILE`
   (cluster.env) as its own vendored NCCL patch: the build variable is renamed to
   `NCCL_PATCH_FILE`, so a filled site configuration cannot make the build fail with
