@@ -69,3 +69,6 @@ scripts/mirror-private-terms.txt
 /launch-glm53-tp4.sh
 /tp4ctl
 /tp4ctl-f0-reference
+
+# site-local cluster.env backups
+cluster.env.bak*
