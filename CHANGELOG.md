@@ -42,6 +42,13 @@ Versions and releases are created only at the owner's explicit request.
 
 ### Added
 
+- A [watchdog guide and script](scripts/node/watchdog/README.md) — the
+  rank-0 coordinated-recovery watchdog (`tp4-watchdog.sh`) is now tracked in
+  the repository, including the hardened trigger semantics: ranks whose state
+  cannot be queried over SSH are never a restart trigger (unknown state is
+  not evidence of death); restarts require a positively observed dead
+  container on two consecutive polls or a sustained `/health` failure, with
+  pre-restart evidence capture of all four ranks.
 - A [host-maintenance guide](docs/host-maintenance.md) covering the deployment's
   host-level changes: what the node firewall must allow (management SSH, the trusted
   API/VPN path, the generated fabric iptables rules) with read-only verification
