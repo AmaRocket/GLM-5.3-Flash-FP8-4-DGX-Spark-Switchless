@@ -300,6 +300,14 @@ The first two commands copy and verify files without deleting node content or re
 containers. The IOMMU command updates GRUB but does not reboot; activate it only with the
 approved rolling reboot described above.
 
+Host firewalls are part of the security model: with host networking and an
+unauthenticated API, the node firewall must allow SSH and the approved API/VPN path
+from the trusted networks, while the generated `tp4-fabric-iptables` unit owns the
+private fabric subnets. Confirm the intended exposure and the firewall state before
+starting the service; see [`host-maintenance.md`](host-maintenance.md). The rolling
+reboot after `--apply` makes `iommu.passthrough=1` effective; a site that deliberately
+serves without it documents that decision instead.
+
 Expected: deploy summaries are green and
 `./scripts/deploy-host.sh --no-push --run tp4-iommu.sh --status` reports passthrough,
 the installed drop-in, and synchronized GRUB on all nodes after reboot. Stop on mixed

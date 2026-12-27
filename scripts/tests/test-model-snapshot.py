@@ -26,6 +26,9 @@ def run_tool(*args: str, input_text: str | None = None) -> subprocess.CompletedP
     return subprocess.run(
         ["python3", str(TOOL), *args],
         input=input_text,
+        # The tool never reads stdin; without an explicit source a child inheriting
+        # the runner's TTY stdin can block helper scripts that drain stdin.
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
         text=True,
         capture_output=True,
         check=False,
@@ -209,6 +212,12 @@ ASYNC_SCHEDULING=0
             text=True,
             capture_output=True,
             check=False,
+            # The fetch script is non-interactive; its mocked ssh drains stdin, so
+            # an inherited TTY stdin would block forever (seen offline). DEVNULL
+            # also makes the ssh/rsync mocks see immediate EOF. The timeout turns
+            # any future hang into a loud failure instead of wedging check.sh.
+            stdin=subprocess.DEVNULL,
+            timeout=600,
         )
 
     def test_interruption_never_relabels_and_retry_is_idempotent(self) -> None:

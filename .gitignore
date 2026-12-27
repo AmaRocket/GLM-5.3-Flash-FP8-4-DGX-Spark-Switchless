@@ -52,3 +52,20 @@ scripts/mirror-private-terms.txt
 /scripts/mirror-snapshot.sh
 /scripts/mirror-allow.txt
 /scripts/mirror-private-terms.example
+
+# Node-layout artifacts accidentally created at the checkout root (the node-side
+# ~/tp4/ deployment layout mirrors these names). The tracked sources live under
+# scripts/ and third_party/; keep any stray copies out of git so they can neither
+# be committed accidentally nor mask a real change.
+/experiments/
+/host/
+/moe-configs/
+/node/
+/overrides/
+/reference/
+/sircl/
+/sparkcache/
+/flusher-unconditional.sh
+/launch-glm53-tp4.sh
+/tp4ctl
+/tp4ctl-f0-reference

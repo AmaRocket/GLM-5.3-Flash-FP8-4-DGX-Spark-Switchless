@@ -136,7 +136,7 @@ September 12 filenames identify the later capture of the September 11 recipe.
 | Speculation policy | `scripts/node/experiments/e03/draft-budget/adaptive_k_scheduler.py` in `batch-uniform` mode | adaptive length capped by the same `SchedulerOutput` draft budget used by the worker |
 | Prefill cadence | native engine argument `--prefill-schedule-interval 8` (E27) with the E27c scheduler `scripts/node/experiments/e03/queued-cadence/scheduler.py` | while requests decode, long prefills run on one step in eight so running requests keep generating; short prefills pass at once, and the cadence stays on while requests are queued |
 | Sparse attention | `scripts/node/sparse_attn_indexer_kpool_sm121.py` (September 11 recipe only) | SM121 K-pool compatibility patch bind-mounted over the image module when `SPARKCACHE_MODE=off`; the R10 image ships its own |
-| Host tier | pinned kernel/packages and `iommu.passthrough=1` | verified host baseline; owned by `scripts/node/bootstrap/` and `scripts/node/host/` |
+| Host tier | pinned kernel/packages and `iommu.passthrough=1`; node firewall restricts exposure to the trusted management/VPN path | verified host baseline; owned by `scripts/node/bootstrap/` and `scripts/node/host/`; see [`host-maintenance.md`](host-maintenance.md) |
 | Collectives | host-preloaded patched NCCL | prevents uncabled tree connections and uses the physical ring |
 
 The annotated configuration owns model and container names, paths, revisions,

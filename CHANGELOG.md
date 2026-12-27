@@ -20,9 +20,27 @@ Versions and releases are created only at the owner's explicit request.
   render, verify and restore working directories: it uses `/private/tmp` when that
   directory exists and the system default temporary directory otherwise, so the
   capture/verify/plan-restore tooling and `scripts/check.sh` work on Linux.
+- `scripts/tests/test-model-snapshot.py` no longer hangs indefinitely when its fetch
+  integration tests run under a runner with an interactive stdin: the fetch script's
+  mocked `ssh` helper drains stdin, so an inherited TTY stdin blocked the run forever
+  (observed offline, wedging `scripts/check.sh` after the earlier suites). The fetch
+  subprocess now reads from `DEVNULL` and carries a 600 s timeout so any future hang
+  fails loudly instead of stalling the suite.
 
 ### Added
 
+- A [host-maintenance guide](docs/host-maintenance.md) covering the deployment's
+  host-level changes: what the node firewall must allow (management SSH, the trusted
+  API/VPN path, the generated fabric iptables rules) with read-only verification
+  commands, the IOMMU passthrough tier's status/apply semantics and how to read a
+  node that reports passthrough disabled, and a periodic read-only maintenance
+  checklist. `docs/install-from-zero.md`, `docs/operations.md`,
+  `docs/production-recipe.md` and the README cross-reference it.
+- `.gitignore` covers the node-side `~/tp4/` layout names at the checkout root
+  (`experiments/`, `host/`, `moe-configs/`, `node/`, `overrides/`, `reference/`,
+  `sircl/`, `sparkcache/`, and stray copies of the controller, launcher, flusher
+  and reference controller), so accidental node-layout artifacts in a workstation
+  checkout can neither be committed nor mask a real change.
 - `scripts/sircl-site-files.sh` accepts the optional `SIRCL_PEER_SLOTS_BY_RANK`
   (cluster.env): two indices per rank naming which `FABRIC_TARGETS` peer is reached
   through the first addressed fabric port (f0) and which through the second (f1).

@@ -48,6 +48,10 @@ targets in scope.
 ./scripts/deploy-host.sh --no-push --run tp4-iommu.sh --status
 ```
 
+Host-tier state (firewall exposure and IOMMU mode) is verified alongside these
+commands; the checklist in [`host-maintenance.md`](host-maintenance.md) lists the
+read-only firewall and IOMMU probes and their expected results.
+
 `status` must show the configured container with the same name and image on each rank.
 It filters by that name, so also inspect the unfiltered container list and GPU compute
 processes on all four nodes; this catches a second stack under another name:
